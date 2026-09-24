@@ -1,0 +1,989 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LogicDirector: Enforcing Temporal Composition in Text-to-Video Generation</title>
+    <meta name="description" content="LogicDirector is a test-time guidance framework for enforcing temporal composition in text-to-video generation.">
+    <meta property="og:title" content="LogicDirector: Enforcing Temporal Composition in Text-to-Video Generation">
+    <meta property="og:description" content="Project page and qualitative results for LogicDirector.">
+    <style>
+        :root {
+            --bg-color: #fbfcfc;
+            --surface-color: #ffffff;
+            --text-color: #17211d;
+            --text-muted: #64706a;
+            --border-color: #dfe7e2;
+            --accent-color: #176b47;
+            --accent-bg: #f0f5f2;
+            --btn-hover: #e4ece7;
+        }
+
+        body {
+            font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            line-height: 1.6;
+            margin: 0;
+            padding: 56px 20px 72px;
+        }
+
+        .container {
+            max-width: 1180px;
+            margin: 0 auto;
+        }
+
+        h1 {
+            text-align: center;
+            font-size: clamp(2.15rem, 5vw, 3.7rem);
+            line-height: 1.12;
+            font-weight: 750;
+            margin: 0 auto 18px;
+            max-width: 1060px;
+            letter-spacing: -0.035em;
+            text-wrap: balance;
+        }
+
+        .authors,
+        .venue {
+            text-align: center;
+            margin: 0 auto;
+        }
+
+        .authors {
+            font-size: clamp(1.05rem, 2vw, 1.3rem);
+            color: var(--text-muted);
+        }
+
+        .authors span {
+            white-space: nowrap;
+        }
+
+        .venue {
+            color: var(--accent-color);
+            font-weight: 700;
+            margin-top: 8px;
+            margin-bottom: 38px;
+        }
+
+        h2 {
+            font-size: 1.8rem;
+            font-weight: 600;
+            margin-top: 60px;
+            margin-bottom: 20px;
+            padding-bottom: 10px;
+            border-bottom: 1px solid var(--border-color);
+            text-align: center; /* Centered section titles */
+        }
+
+        h3 {
+            font-size: 1.4rem;
+            font-weight: 500;
+            color: var(--text-muted);
+            margin-top: 30px;
+            margin-bottom: 15px;
+            text-align: center;
+        }
+
+        .tldr-box {
+            background-color: var(--accent-bg);
+            padding: 24px 30px;
+            border-radius: 8px;
+            border-left: 4px solid var(--accent-color);
+            margin-bottom: 50px;
+            font-size: 1.1rem;
+        }
+
+        /* --- Carousel Styles --- */
+        .carousel-container {
+            position: relative;
+            width: 100%;
+            margin-bottom: 40px;
+            padding: 0 50px; 
+            box-sizing: border-box;
+        }
+
+        .carousel-viewport {
+            overflow: hidden;
+            width: 100%;
+            border-radius: 8px;
+        }
+
+        .carousel-track {
+            display: flex;
+            transition: transform 0.4s ease-in-out;
+        }
+
+        .carousel-slide {
+            min-width: 100%;
+            box-sizing: border-box;
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 40px;
+        }
+
+        /* Navigation Arrows */
+        .nav-btn {
+            position: absolute;
+            /* Offset UP by half the prompt height (1.5rem) to align perfectly with videos */
+            top: calc(50% - 1.5rem); 
+            transform: translateY(-50%);
+            background: var(--accent-bg);
+            border: 1px solid var(--border-color);
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.2rem;
+            color: var(--text-muted);
+            transition: all 0.2s;
+            z-index: 10;
+        }
+
+        .nav-btn:hover {
+            background: var(--btn-hover);
+            color: var(--text-color);
+        }
+
+        .prev-btn { left: 0; }
+        .next-btn { right: 0; }
+
+        /* Indicator Dots */
+        .dots-container {
+            display: flex;
+            justify-content: center;
+            gap: 8px;
+            margin-top: 20px;
+        }
+
+        .dot {
+            width: 10px;
+            height: 10px;
+            padding: 0;
+            border: 0;
+            border-radius: 50%;
+            background-color: #d1d5db;
+            cursor: pointer;
+            transition: background-color 0.2s;
+        }
+
+        .dot.active {
+            background-color: var(--text-color);
+        }
+
+        /* --- Video Block Styles --- */
+        .pair-container {
+            display: flex;
+            flex-direction: column;
+            gap: 8px; /* Reduced gap to bring prompt closer to video */
+        }
+
+        .prompt {
+            font-style: italic;
+            text-align: center;
+            font-size: 1.05rem;
+            min-height: 3em;
+            display: flex;
+            align-items: flex-start; /* Changed to flex-start to hug the video above it */
+            justify-content: center;
+        }
+
+        .video-row {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+        }
+
+        .video-wrapper {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .video-label {
+            font-weight: 500;
+            font-size: 0.95rem;
+            color: var(--text-muted);
+        }
+
+        video {
+            width: 100%;
+            border-radius: 6px;
+            background-color: #000;
+            box-shadow: 0 4px 12px rgba(18, 45, 31, 0.08);
+            aspect-ratio: 16 / 9;
+            object-fit: contain;
+        }
+
+        /* --- Ablation Section --- */
+        .ablation-container {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            gap: 20px;
+        }
+
+        .ablation-item {
+            flex: 0 1 calc(25% - 20px);
+            min-width: 220px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .ablation-prompt {
+            text-align: center;
+            font-style: italic;
+            font-size: 1.1rem;
+            margin-top: 15px; /* Added spacing from video */
+            margin-bottom: 50px; /* Replaced bottom margin for next section */
+        }
+
+        @media (max-width: 900px) {
+            .carousel-slide {
+                grid-template-columns: 1fr;
+                gap: 20px;
+            }
+            .ablation-item {
+                flex: 0 1 calc(33.333% - 20px);
+            }
+        }
+
+        @media (max-width: 620px) {
+            body {
+                padding: 36px 12px 56px;
+            }
+
+            h2 {
+                font-size: 1.45rem;
+                margin-top: 48px;
+            }
+
+            .tldr-box {
+                padding: 20px;
+            }
+
+            .carousel-container {
+                padding: 0 34px;
+            }
+
+            .carousel-slide {
+                gap: 14px;
+            }
+
+            .video-row {
+                grid-template-columns: 1fr;
+            }
+
+            .nav-btn {
+                width: 32px;
+                height: 32px;
+            }
+
+            .ablation-item {
+                flex-basis: 100%;
+                min-width: 0;
+            }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            .carousel-track,
+            .nav-btn,
+            .dot {
+                transition: none;
+            }
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+
+    <h1>LogicDirector: Enforcing Temporal Composition in Text-to-Video Generation</h1>
+    <p class="authors">
+        <span>Yujiang Pu</span>, <span>Zixu Cheng</span>, <span>Shaogang Gong</span>,
+        <span>Handong Zhao</span>, <span>Yu Kong</span>
+    </p>
+    <p class="venue">NeurIPS 2026</p>
+
+    <div class="tldr-box">
+        <strong>TL;DR:</strong> We introduce <strong>LogicDirector</strong>, a <strong>test-time guidance</strong> framework that enforces temporal composition in text-to-video generation via <strong>first-order logic constraints</strong>. By applying a lightweight, <strong>gradient-free latent search</strong> during the early denoising steps, our method mitigates temporal concept bleeding and event omission while preserving visual fidelity.
+    </div>
+
+    <h2>1. Qualitative Comparisons on TempBench</h2>
+    
+    <h3>CogVideoX-2B</h3>
+    <div class="carousel-container" id="carousel-cogvideo">
+        <button class="nav-btn prev-btn" type="button" aria-label="Previous examples">&#10094;</button>
+        <div class="carousel-viewport">
+            <div class="carousel-track">
+                
+                <div class="carousel-slide">
+                    <div class="pair-container">
+                        <div class="video-row">
+                            <div class="video-wrapper">
+                                <div class="video-label">Baseline</div>
+                                <video data-src="./videos/tempbench/cogvideo/before_1_base.mp4" preload="none" autoplay loop muted playsinline controls></video>
+                            </div>
+                            <div class="video-wrapper">
+                                <div class="video-label">LogicDirector</div>
+                                <video data-src="./videos/tempbench/cogvideo/before_1_logic.mp4" preload="none" autoplay loop muted playsinline controls></video>
+                            </div>
+                        </div>
+                        <div class="prompt">"A person puts a cookie on a plate before pouring milk into a glass."</div>
+                    </div>
+                    <div class="pair-container">
+                        <div class="video-row">
+                            <div class="video-wrapper">
+                                <div class="video-label">Baseline</div>
+                                <video data-src="./videos/tempbench/cogvideo/before_2_base.mp4" preload="none" autoplay loop muted playsinline controls></video>
+                            </div>
+                            <div class="video-wrapper">
+                                <div class="video-label">LogicDirector</div>
+                                <video data-src="./videos/tempbench/cogvideo/before_2_logic.mp4" preload="none" autoplay loop muted playsinline controls></video>
+                            </div>
+                        </div>
+                        <div class="prompt">"A car passes through the crossroads before the traffic light turns green."</div>
+                    </div>
+                </div>
+
+                <div class="carousel-slide">
+                    <div class="pair-container">
+                        <div class="video-row">
+                            <div class="video-wrapper">
+                                <div class="video-label">Baseline</div>
+                                <video data-src="./videos/tempbench/cogvideo/after_1_base.mp4" preload="none" autoplay loop muted playsinline controls></video>
+                            </div>
+                            <div class="video-wrapper">
+                                <div class="video-label">LogicDirector</div>
+                                <video data-src="./videos/tempbench/cogvideo/after_1_logic.mp4" preload="none" autoplay loop muted playsinline controls></video>
+                            </div>
+                        </div>
+                        <div class="prompt">"A gardener sprays water after a dog steps away."</div>
+                    </div>
+                    <div class="pair-container">
+                        <div class="video-row">
+                            <div class="video-wrapper">
+                                <div class="video-label">Baseline</div>
+                                <video data-src="./videos/tempbench/cogvideo/after_2_base.mp4" preload="none" autoplay loop muted playsinline controls></video>
+                            </div>
+                            <div class="video-wrapper">
+                                <div class="video-label">LogicDirector</div>
+                                <video data-src="./videos/tempbench/cogvideo/after_2_logic.mp4" preload="none" autoplay loop muted playsinline controls></video>
+                            </div>
+                        </div>
+                        <div class="prompt">"A woman adjusts her hat after smiling."</div>
+                    </div>
+                </div>
+
+                <div class="carousel-slide">
+                    <div class="pair-container">
+                        <div class="video-row">
+                            <div class="video-wrapper">
+                                <div class="video-label">Baseline</div>
+                                <video data-src="./videos/tempbench/cogvideo/until_1_base.mp4" preload="none" autoplay loop muted playsinline controls></video>
+                            </div>
+                            <div class="video-wrapper">
+                                <div class="video-label">LogicDirector</div>
+                                <video data-src="./videos/tempbench/cogvideo/until_1_logic.mp4" preload="none" autoplay loop muted playsinline controls></video>
+                            </div>
+                        </div>
+                        <div class="prompt">"The sun sets until it is below the horizon."</div>
+                    </div>
+                    <div class="pair-container">
+                        <div class="video-row">
+                            <div class="video-wrapper">
+                                <div class="video-label">Baseline</div>
+                                <video data-src="./videos/tempbench/cogvideo/until_2_base.mp4" preload="none" autoplay loop muted playsinline controls></video>
+                            </div>
+                            <div class="video-wrapper">
+                                <div class="video-label">LogicDirector</div>
+                                <video data-src="./videos/tempbench/cogvideo/until_2_logic.mp4" preload="none" autoplay loop muted playsinline controls></video>
+                            </div>
+                        </div>
+                        <div class="prompt">"The water rises in a glass until it reaches the rim."</div>
+                    </div>
+                </div>
+
+                <div class="carousel-slide">
+                    <div class="pair-container">
+                        <div class="video-row">
+                            <div class="video-wrapper">
+                                <div class="video-label">Baseline</div>
+                                <video data-src="./videos/tempbench/cogvideo/then_1_base.mp4" preload="none" autoplay loop muted playsinline controls></video>
+                            </div>
+                            <div class="video-wrapper">
+                                <div class="video-label">LogicDirector</div>
+                                <video data-src="./videos/tempbench/cogvideo/then_1_logic.mp4" preload="none" autoplay loop muted playsinline controls></video>
+                            </div>
+                        </div>
+                        <div class="prompt">"A referee waves a flag, then a race car begins to accelerate."</div>
+                    </div>
+                    <div class="pair-container">
+                        <div class="video-row">
+                            <div class="video-wrapper">
+                                <div class="video-label">Baseline</div>
+                                <video data-src="./videos/tempbench/cogvideo/then_2_base.mp4" preload="none" autoplay loop muted playsinline controls></video>
+                            </div>
+                            <div class="video-wrapper">
+                                <div class="video-label">LogicDirector</div>
+                                <video data-src="./videos/tempbench/cogvideo/then_2_logic.mp4" preload="none" autoplay loop muted playsinline controls></video>
+                            </div>
+                        </div>
+                        <div class="prompt">"A magician taps a top hat, then a white dove flies out."</div>
+                    </div>
+                </div>
+
+            </div>
+        </div>
+        <div class="dots-container"></div>
+        <button class="nav-btn next-btn" type="button" aria-label="Next examples">&#10095;</button>
+    </div>
+
+    <h3>Wan 2.1-1.3B</h3>
+    <div class="carousel-container" id="carousel-wan">
+        <button class="nav-btn prev-btn" type="button" aria-label="Previous examples">&#10094;</button>
+        <div class="carousel-viewport">
+            <div class="carousel-track">
+                
+                <div class="carousel-slide">
+                    <div class="pair-container">
+                        <div class="video-row">
+                            <div class="video-wrapper">
+                                <div class="video-label">Baseline</div>
+                                <video data-src="./videos/tempbench/wan/before_1_base.mp4" preload="none" autoplay loop muted playsinline controls></video>
+                            </div>
+                            <div class="video-wrapper">
+                                <div class="video-label">LogicDirector</div>
+                                <video data-src="./videos/tempbench/wan/before_1_logic.mp4" preload="none" autoplay loop muted playsinline controls></video>
+                            </div>
+                        </div>
+                        <div class="prompt">"A raccoon crawls out of a hole before a rabbit jumps up."</div>
+                    </div>
+                    <div class="pair-container">
+                        <div class="video-row">
+                            <div class="video-wrapper">
+                                <div class="video-label">Baseline</div>
+                                <video data-src="./videos/tempbench/wan/before_2_base.mp4" preload="none" autoplay loop muted playsinline controls></video>
+                            </div>
+                            <div class="video-wrapper">
+                                <div class="video-label">LogicDirector</div>
+                                <video data-src="./videos/tempbench/wan/before_2_logic.mp4" preload="none" autoplay loop muted playsinline controls></video>
+                            </div>
+                        </div>
+                        <div class="prompt">"A dog wags its tail before fetching a stick."</div>
+                    </div>
+                </div>
+
+                <div class="carousel-slide">
+                    <div class="pair-container">
+                        <div class="video-row">
+                            <div class="video-wrapper">
+                                <div class="video-label">Baseline</div>
+                                <video data-src="./videos/tempbench/wan/after_1_base.mp4" preload="none" autoplay loop muted playsinline controls></video>
+                            </div>
+                            <div class="video-wrapper">
+                                <div class="video-label">LogicDirector</div>
+                                <video data-src="./videos/tempbench/wan/after_1_logic.mp4" preload="none" autoplay loop muted playsinline controls></video>
+                            </div>
+                        </div>
+                        <div class="prompt">"A runner starts jogging after the coach raises a flag."</div>
+                    </div>
+                    <div class="pair-container">
+                        <div class="video-row">
+                            <div class="video-wrapper">
+                                <div class="video-label">Baseline</div>
+                                <video data-src="./videos/tempbench/wan/after_2_base.mp4" preload="none" autoplay loop muted playsinline controls></video>
+                            </div>
+                            <div class="video-wrapper">
+                                <div class="video-label">LogicDirector</div>
+                                <video data-src="./videos/tempbench/wan/after_2_logic.mp4" preload="none" autoplay loop muted playsinline controls></video>
+                            </div>
+                        </div>
+                        <div class="prompt">"A person drinks coffee after typing on a keyboard."</div>
+                    </div>
+                </div>
+
+                <div class="carousel-slide">
+                    <div class="pair-container">
+                        <div class="video-row">
+                            <div class="video-wrapper">
+                                <div class="video-label">Baseline</div>
+                                <video data-src="./videos/tempbench/wan/until_1_base.mp4" preload="none" autoplay loop muted playsinline controls></video>
+                            </div>
+                            <div class="video-wrapper">
+                                <div class="video-label">LogicDirector</div>
+                                <video data-src="./videos/tempbench/wan/until_1_logic.mp4" preload="none" autoplay loop muted playsinline controls></video>
+                            </div>
+                        </div>
+                        <div class="prompt">"A person holds the button until the elevator doors open."</div>
+                    </div>
+                    <div class="pair-container">
+                        <div class="video-row">
+                            <div class="video-wrapper">
+                                <div class="video-label">Baseline</div>
+                                <video data-src="./videos/tempbench/wan/until_2_base.mp4" preload="none" autoplay loop muted playsinline controls></video>
+                            </div>
+                            <div class="video-wrapper">
+                                <div class="video-label">LogicDirector</div>
+                                <video data-src="./videos/tempbench/wan/until_2_logic.mp4" preload="none" autoplay loop muted playsinline controls></video>
+                            </div>
+                        </div>
+                        <div class="prompt">"An apple falls until it hits the ground."</div>
+                    </div>
+                </div>
+
+                <div class="carousel-slide">
+                    <div class="pair-container">
+                        <div class="video-row">
+                            <div class="video-wrapper">
+                                <div class="video-label">Baseline</div>
+                                <video data-src="./videos/tempbench/wan/then_1_base.mp4" preload="none" autoplay loop muted playsinline controls></video>
+                            </div>
+                            <div class="video-wrapper">
+                                <div class="video-label">LogicDirector</div>
+                                <video data-src="./videos/tempbench/wan/then_1_logic.mp4" preload="none" autoplay loop muted playsinline controls></video>
+                            </div>
+                        </div>
+                        <div class="prompt">"A bird lands on its nest, then a chick opens its beak."</div>
+                    </div>
+                    <div class="pair-container">
+                        <div class="video-row">
+                            <div class="video-wrapper">
+                                <div class="video-label">Baseline</div>
+                                <video data-src="./videos/tempbench/wan/then_2_base.mp4" preload="none" autoplay loop muted playsinline controls></video>
+                            </div>
+                            <div class="video-wrapper">
+                                <div class="video-label">LogicDirector</div>
+                                <video data-src="./videos/tempbench/wan/then_2_logic.mp4" preload="none" autoplay loop muted playsinline controls></video>
+                            </div>
+                        </div>
+                        <div class="prompt">"A bird hops onto a rock, then picks up a worm."</div>
+                    </div>
+                </div>
+
+            </div>
+        </div>
+        <div class="dots-container"></div>
+        <button class="nav-btn next-btn" type="button" aria-label="Next examples">&#10095;</button>
+    </div>
+
+    <h2>2. Qualitative Analysis of Best-of-<em>n</em> Latent Search</h2>
+    <div class="ablation-prompt">"A frog jumps onto a lily pad before a bird flies away."</div>
+    <div class="ablation-container">
+        <div class="ablation-item">
+            <div class="video-label">Baseline</div>
+            <video data-src="./videos/tempbench/BoN/baseline.mp4" preload="none" autoplay loop muted playsinline controls></video>
+        </div>
+        <div class="ablation-item">
+            <div class="video-label">n=1, K=1, T=10</div>
+            <video data-src="./videos/tempbench/BoN/1-1-10.mp4" preload="none" autoplay loop muted playsinline controls></video>
+        </div>
+        <div class="ablation-item">
+            <div class="video-label">n=1, K=3, T=10 (Ours)</div>
+            <video data-src="./videos/tempbench/BoN/1-3-10.mp4" preload="none" autoplay loop muted playsinline controls></video>
+        </div>
+        <div class="ablation-item">
+            <div class="video-label">n=3, K=3, T=10</div>
+            <video data-src="./videos/tempbench/BoN/3-3-10.mp4" preload="none" autoplay loop muted playsinline controls></video>
+        </div>
+        <div class="ablation-item">
+            <div class="video-label">n=1, K=5, T=10</div>
+            <video data-src="./videos/tempbench/BoN/1-5-10.mp4" preload="none" autoplay loop muted playsinline controls></video>
+        </div>
+        <div class="ablation-item">
+            <div class="video-label">n=3, K=1, T=10</div>
+            <video data-src="./videos/tempbench/BoN/3-1-10.mp4" preload="none" autoplay loop muted playsinline controls></video>
+        </div>
+        <div class="ablation-item">
+            <div class="video-label">n=1, K=3, T=20</div>
+            <video data-src="./videos/tempbench/BoN/1-3-20.mp4" preload="none" autoplay loop muted playsinline controls></video>
+        </div>
+    </div>
+    
+
+
+    <h2>3. Qualitative Comparisons on T2V-CompBench</h2>
+    
+    <h3>Action Binding</h3>
+    <div class="carousel-container" id="carousel-action">
+        <button class="nav-btn prev-btn" type="button" aria-label="Previous examples">&#10094;</button>
+        <div class="carousel-viewport">
+            <div class="carousel-track">
+                
+                <div class="carousel-slide">
+                    <div class="pair-container">
+                        <div class="video-row">
+                            <div class="video-wrapper">
+                                <div class="video-label">Baseline</div>
+                                <video data-src="./videos/t2v-compbench/action_binding/0003_base.mp4" preload="none" autoplay loop muted playsinline controls></video>
+                            </div>
+                            <div class="video-wrapper">
+                                <div class="video-label">LogicDirector</div>
+                                <video data-src="./videos/t2v-compbench/action_binding/0003_logic.mp4" preload="none" autoplay loop muted playsinline controls></video>
+                            </div>
+                        </div>
+                        <div class="prompt">"An elephant sprays water with its trunk, a lion sitting nearby."</div>
+                    </div>
+                    <div class="pair-container">
+                        <div class="video-row">
+                            <div class="video-wrapper">
+                                <div class="video-label">Baseline</div>
+                                <video data-src="./videos/t2v-compbench/action_binding/0039_base.mp4" preload="none" autoplay loop muted playsinline controls></video>
+                            </div>
+                            <div class="video-wrapper">
+                                <div class="video-label">LogicDirector</div>
+                                <video data-src="./videos/t2v-compbench/action_binding/0039_logic.mp4" preload="none" autoplay loop muted playsinline controls></video>
+                            </div>
+                        </div>
+                        <div class="prompt">"A frog plays drums on lily pads, a snail sways along with the beats."</div>
+                    </div>
+                </div>
+
+                <div class="carousel-slide">
+                    <div class="pair-container">
+                        <div class="video-row">
+                            <div class="video-wrapper">
+                                <div class="video-label">Baseline</div>
+                                <video data-src="./videos/t2v-compbench/action_binding/0012_base.mp4" preload="none" autoplay loop muted playsinline controls></video>
+                            </div>
+                            <div class="video-wrapper">
+                                <div class="video-label">LogicDirector</div>
+                                <video data-src="./videos/t2v-compbench/action_binding/0012_logic.mp4" preload="none" autoplay loop muted playsinline controls></video>
+                            </div>
+                        </div>
+                        <div class="prompt">"A cat sits on a windowsill and a dog plays in the yard."</div>
+                    </div>
+                    <div class="pair-container">
+                        <div class="video-row">
+                            <div class="video-wrapper">
+                                <div class="video-label">Baseline</div>
+                                <video data-src="./videos/t2v-compbench/action_binding/0073_base.mp4" preload="none" autoplay loop muted playsinline controls></video>
+                            </div>
+                            <div class="video-wrapper">
+                                <div class="video-label">LogicDirector</div>
+                                <video data-src="./videos/t2v-compbench/action_binding/0073_logic.mp4" preload="none" autoplay loop muted playsinline controls></video>
+                            </div>
+                        </div>
+                        <div class="prompt">"A man jogs and a car drives on the road"</div>
+                    </div>
+                </div>
+
+                <div class="carousel-slide">
+                    <div class="pair-container">
+                        <div class="video-row">
+                            <div class="video-wrapper">
+                                <div class="video-label">Baseline</div>
+                                <video data-src="./videos/t2v-compbench/action_binding/0089_base.mp4" preload="none" autoplay loop muted playsinline controls></video>
+                            </div>
+                            <div class="video-wrapper">
+                                <div class="video-label">LogicDirector</div>
+                                <video data-src="./videos/t2v-compbench/action_binding/0089_logic.mp4" preload="none" autoplay loop muted playsinline controls></video>
+                            </div>
+                        </div>
+                        <div class="prompt">"A duck swims in a pond and a model ship floats nearby."</div>
+                    </div>
+                    <div class="pair-container">
+                        <div class="video-row">
+                            <div class="video-wrapper">
+                                <div class="video-label">Baseline</div>
+                                <video data-src="./videos/t2v-compbench/action_binding/0097_base.mp4" preload="none" autoplay loop muted playsinline controls></video>
+                            </div>
+                            <div class="video-wrapper">
+                                <div class="video-label">LogicDirector</div>
+                                <video data-src="./videos/t2v-compbench/action_binding/0097_logic.mp4" preload="none" autoplay loop muted playsinline controls></video>
+                            </div>
+                        </div>
+                        <div class="prompt">"A penguin slides on the ice while a seal lounges nearby."</div>
+                    </div>
+                </div>
+
+                <div class="carousel-slide">
+                    <div class="pair-container">
+                        <div class="video-row">
+                            <div class="video-wrapper">
+                                <div class="video-label">Baseline</div>
+                                <video data-src="./videos/t2v-compbench/action_binding/0100_base.mp4" preload="none" autoplay loop muted playsinline controls></video>
+                            </div>
+                            <div class="video-wrapper">
+                                <div class="video-label">LogicDirector</div>
+                                <video data-src="./videos/t2v-compbench/action_binding/0100_logic.mp4" preload="none" autoplay loop muted playsinline controls></video>
+                            </div>
+                        </div>
+                        <div class="prompt">"A kangaroo hops across the plain while an emu strides beside it."</div>
+                    </div>
+                    <div class="pair-container">
+                        <div class="video-row">
+                            <div class="video-wrapper">
+                                <div class="video-label">Baseline</div>
+                                <video data-src="./videos/t2v-compbench/action_binding/0192_base.mp4" preload="none" autoplay loop muted playsinline controls></video>
+                            </div>
+                            <div class="video-wrapper">
+                                <div class="video-label">LogicDirector</div>
+                                <video data-src="./videos/t2v-compbench/action_binding/0192_logic.mp4" preload="none" autoplay loop muted playsinline controls></video>
+                            </div>
+                        </div>
+                        <div class="prompt">"A rabbit ice skates on a frozen lake while a chipmunk builds a snowman."</div>
+                    </div>
+                </div>
+
+                </div>
+        </div>
+        <div class="dots-container"></div>
+        <button class="nav-btn next-btn" type="button" aria-label="Next examples">&#10095;</button>
+    </div>
+
+    <h3>Object Interaction</h3>
+    <div class="carousel-container" id="carousel-interaction">
+        <button class="nav-btn prev-btn" type="button" aria-label="Previous examples">&#10094;</button>
+        <div class="carousel-viewport">
+            <div class="carousel-track">
+                
+                <div class="carousel-slide">
+                    <div class="pair-container">
+                        <div class="video-row">
+                            <div class="video-wrapper">
+                                <div class="video-label">Baseline</div>
+                                <video data-src="./videos/t2v-compbench/object_interaction/0006_base.mp4" preload="none" autoplay loop muted playsinline controls></video>
+                            </div>
+                            <div class="video-wrapper">
+                                <div class="video-label">LogicDirector</div>
+                                <video data-src="./videos/t2v-compbench/object_interaction/0006_logic.mp4" preload="none" autoplay loop muted playsinline controls></video>
+                            </div>
+                        </div>
+                        <div class="prompt">"A horse jumps over a fence"</div>
+                    </div>
+                    <div class="pair-container">
+                        <div class="video-row">
+                            <div class="video-wrapper">
+                                <div class="video-label">Baseline</div>
+                                <video data-src="./videos/t2v-compbench/object_interaction/0030_base.mp4" preload="none" autoplay loop muted playsinline controls></video>
+                            </div>
+                            <div class="video-wrapper">
+                                <div class="video-label">LogicDirector</div>
+                                <video data-src="./videos/t2v-compbench/object_interaction/0030_logic.mp4" preload="none" autoplay loop muted playsinline controls></video>
+                            </div>
+                        </div>
+                        <div class="prompt">"A knife slices through a ripe tomato"</div>
+                    </div>
+                </div>
+
+                <div class="carousel-slide">
+                    <div class="pair-container">
+                        <div class="video-row">
+                            <div class="video-wrapper">
+                                <div class="video-label">Baseline</div>
+                                <video data-src="./videos/t2v-compbench/object_interaction/0043_base.mp4" preload="none" autoplay loop muted playsinline controls></video>
+                            </div>
+                            <div class="video-wrapper">
+                                <div class="video-label">LogicDirector</div>
+                                <video data-src="./videos/t2v-compbench/object_interaction/0043_logic.mp4" preload="none" autoplay loop muted playsinline controls></video>
+                            </div>
+                        </div>
+                        <div class="prompt">"Mage conjures fireball in palm, controlling the flames"</div>
+                    </div>
+                    <div class="pair-container">
+                        <div class="video-row">
+                            <div class="video-wrapper">
+                                <div class="video-label">Baseline</div>
+                                <video data-src="./videos/t2v-compbench/object_interaction/0054_base.mp4" preload="none" autoplay loop muted playsinline controls></video>
+                            </div>
+                            <div class="video-wrapper">
+                                <div class="video-label">LogicDirector</div>
+                                <video data-src="./videos/t2v-compbench/object_interaction/0054_logic.mp4" preload="none" autoplay loop muted playsinline controls></video>
+                            </div>
+                        </div>
+                        <div class="prompt">"Girl reads bedtime story to her stuffed bear"</div>
+                    </div>
+                </div>
+
+                <div class="carousel-slide">
+                    <div class="pair-container">
+                        <div class="video-row">
+                            <div class="video-wrapper">
+                                <div class="video-label">Baseline</div>
+                                <video data-src="./videos/t2v-compbench/object_interaction/0086_base.mp4" preload="none" autoplay loop muted playsinline controls></video>
+                            </div>
+                            <div class="video-wrapper">
+                                <div class="video-label">LogicDirector</div>
+                                <video data-src="./videos/t2v-compbench/object_interaction/0086_logic.mp4" preload="none" autoplay loop muted playsinline controls></video>
+                            </div>
+                        </div>
+                        <div class="prompt">"Girl and grandmother bake cookies, laughter filling the kitchen"</div>
+                    </div>
+                    <div class="pair-container">
+                        <div class="video-row">
+                            <div class="video-wrapper">
+                                <div class="video-label">Baseline</div>
+                                <video data-src="./videos/t2v-compbench/object_interaction/0174_base.mp4" preload="none" autoplay loop muted playsinline controls></video>
+                            </div>
+                            <div class="video-wrapper">
+                                <div class="video-label">LogicDirector</div>
+                                <video data-src="./videos/t2v-compbench/object_interaction/0174_logic.mp4" preload="none" autoplay loop muted playsinline controls></video>
+                            </div>
+                        </div>
+                        <div class="prompt">"Two musicians practice a duet on the piano, working to synchronize their notes and harmonies."</div>
+                    </div>
+                </div>
+
+                <div class="carousel-slide">
+                    <div class="pair-container">
+                        <div class="video-row">
+                            <div class="video-wrapper">
+                                <div class="video-label">Baseline</div>
+                                <video data-src="./videos/t2v-compbench/object_interaction/0128_base.mp4" preload="none" autoplay loop muted playsinline controls></video>
+                            </div>
+                            <div class="video-wrapper">
+                                <div class="video-label">LogicDirector</div>
+                                <video data-src="./videos/t2v-compbench/object_interaction/0128_logic.mp4" preload="none" autoplay loop muted playsinline controls></video>
+                            </div>
+                        </div>
+                        <div class="prompt">"A deer running into a field of flowers, disturbing petals that float gently to the earth."</div>
+                    </div>
+                    <div class="pair-container">
+                        <div class="video-row">
+                            <div class="video-wrapper">
+                                <div class="video-label">Baseline</div>
+                                <video data-src="./videos/t2v-compbench/object_interaction/0134_base.mp4" preload="none" autoplay loop muted playsinline controls></video>
+                            </div>
+                            <div class="video-wrapper">
+                                <div class="video-label">LogicDirector</div>
+                                <video data-src="./videos/t2v-compbench/object_interaction/0134_logic.mp4" preload="none" autoplay loop muted playsinline controls></video>
+                            </div>
+                        </div>
+                        <div class="prompt">"A jellyfish floating into a coral reef, causing the smaller fish nearby to scatter."</div>
+                    </div>
+                </div>
+
+                </div>
+        </div>
+        <div class="dots-container"></div>
+        <button class="nav-btn next-btn" type="button" aria-label="Next examples">&#10095;</button>
+    </div>
+
+    <h2>4. More Challenging Cases on StoryEval</h2>
+ 
+    <div class="carousel-container" id="carousel-storyeval">
+        <button class="nav-btn prev-btn" type="button" aria-label="Previous examples">&#10094;</button>
+        <div class="carousel-viewport">
+            <div class="carousel-track">
+                
+                <div class="carousel-slide">
+                    <div class="pair-container">
+                        <div class="video-row">
+                            <div class="video-wrapper">
+                                <div class="video-label">Baseline</div>
+                                <video data-src="./videos/storyeval/bear_base.mp4" preload="none" autoplay loop muted playsinline controls></video>
+                            </div>
+                            <div class="video-wrapper">
+                                <div class="video-label">LogicDirector</div>
+                                <video data-src="./videos/storyeval/bear_logic.mp4" preload="none" autoplay loop muted playsinline controls></video>
+                            </div>
+                        </div>
+                        <div class="prompt">"A bear opens a honey jar, licks the honey, and then closes the jar."</div>
+                    </div>
+                    <div class="pair-container">
+                        <div class="video-row">
+                            <div class="video-wrapper">
+                                <div class="video-label">Baseline</div>
+                                <video data-src="./videos/storyeval/spider_base.mp4" preload="none" autoplay loop muted playsinline controls></video>
+                            </div>
+                            <div class="video-wrapper">
+                                <div class="video-label">LogicDirector</div>
+                                <video data-src="./videos/storyeval/spider_logic.mp4" preload="none" autoplay loop muted playsinline controls></video>
+                            </div>
+                        </div>
+                        <div class="prompt">"A spider walks to the right while spinning a web, and then moves to the left after reaching the edge of the web."</div>
+                    </div>
+                </div>
+
+                </div>
+        </div>
+        <div class="dots-container"></div>
+        <button class="nav-btn next-btn" type="button" aria-label="Next examples">&#10095;</button>
+    </div>
+
+
+
+
+</div>
+
+<script>
+    document.addEventListener("DOMContentLoaded", () => {
+        const carousels = document.querySelectorAll('.carousel-container');
+
+        carousels.forEach(carousel => {
+            const track = carousel.querySelector('.carousel-track');
+            const slides = Array.from(track.children);
+            const nextButton = carousel.querySelector('.next-btn');
+            const prevButton = carousel.querySelector('.prev-btn');
+            const dotsContainer = carousel.querySelector('.dots-container');
+            
+            let currentIndex = 0;
+
+            // Create dots dynamically based on number of slides
+            slides.forEach((_, index) => {
+                const dot = document.createElement('button');
+                dot.type = 'button';
+                dot.setAttribute('aria-label', `Show example page ${index + 1}`);
+                dot.classList.add('dot');
+                if (index === 0) dot.classList.add('active');
+                dot.addEventListener('click', () => moveToSlide(index));
+                dotsContainer.appendChild(dot);
+            });
+
+            const dots = Array.from(dotsContainer.children);
+
+            function updateDots(index) {
+                dots.forEach(dot => dot.classList.remove('active'));
+                dots[index].classList.add('active');
+            }
+
+            function moveToSlide(index) {
+                if (index < 0 || index >= slides.length) return;
+                track.style.transform = `translateX(-${index * 100}%)`;
+                currentIndex = index;
+                updateDots(currentIndex);
+            }
+
+            nextButton.addEventListener('click', () => {
+                let nextIndex = currentIndex + 1;
+                if (nextIndex >= slides.length) nextIndex = 0; // Loop back to start
+                moveToSlide(nextIndex);
+            });
+
+            prevButton.addEventListener('click', () => {
+                let prevIndex = currentIndex - 1;
+                if (prevIndex < 0) prevIndex = slides.length - 1; // Loop to end
+                moveToSlide(prevIndex);
+            });
+        });
+
+        const videos = document.querySelectorAll('video[data-src]');
+        const videoObserver = new IntersectionObserver(entries => {
+            entries.forEach(entry => {
+                const video = entry.target;
+
+                if (entry.isIntersecting) {
+                    if (!video.src) {
+                        video.src = video.dataset.src;
+                        video.load();
+                    }
+                    video.play().catch(() => {});
+                } else {
+                    video.pause();
+                }
+            });
+        }, { rootMargin: '240px 0px', threshold: 0.01 });
+
+        videos.forEach(video => videoObserver.observe(video));
+    });
+</script>
+
+</body>
+</html>
