@@ -63,7 +63,39 @@
             color: var(--accent-color);
             font-weight: 700;
             margin-top: 8px;
-            margin-bottom: 38px;
+        }
+
+        .project-actions {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 12px;
+            width: min(100%, 352px);
+            margin: 24px auto 38px;
+        }
+
+        .resource-button {
+            display: grid;
+            place-items: center;
+            min-height: 48px;
+            padding: 6px 12px;
+            color: var(--text-color);
+            background: var(--surface-color);
+            border: 1px solid var(--border-color);
+            border-radius: 999px;
+            font-weight: 700;
+            text-decoration: none;
+        }
+
+        .resource-button:hover,
+        .resource-button:focus-visible {
+            color: var(--accent-color);
+            background: var(--btn-hover);
+            border-color: var(--accent-color);
+        }
+
+        .resource-button:focus-visible {
+            outline: 2px solid var(--accent-color);
+            outline-offset: 3px;
         }
 
         h2 {
@@ -310,6 +342,11 @@
         <span>Handong Zhao</span>, <span>Yu Kong</span>
     </p>
     <p class="venue">NeurIPS 2026</p>
+
+    <nav class="project-actions" aria-label="Project resources">
+        <a class="resource-button" href="https://openreview.net/pdf?id=KxBQdkTg2q" target="_blank" rel="noopener">Paper</a>
+        <a class="resource-button" href="https://github.com/actionlab-cv/LogicDirector" target="_blank" rel="noopener">Code</a>
+    </nav>
 
     <div class="tldr-box">
         <strong>TL;DR:</strong> We introduce <strong>LogicDirector</strong>, a <strong>test-time guidance</strong> framework that enforces temporal composition in text-to-video generation via <strong>first-order logic constraints</strong>. By applying a lightweight, <strong>gradient-free latent search</strong> during the early denoising steps, our method mitigates temporal concept bleeding and event omission while preserving visual fidelity.
